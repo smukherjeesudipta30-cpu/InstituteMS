@@ -70,6 +70,7 @@ public static class DependencyInjection
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<IAboutService, AboutService>();
         services.AddScoped<IStudentService, StudentService>();
+        services.AddScoped<IRegistrationCorrectionService, RegistrationCorrectionService>();
         services.AddScoped<IReferralService, ReferralService>();
         services.AddScoped<IExamFeeService, ExamFeeService>();
         services.AddScoped<IHonorariumService, HonorariumService>();

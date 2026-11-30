@@ -191,6 +191,29 @@ public class StudentsController : ApiControllerBase
         => Envelope(await _students.UpdateAsync(id, request, CurrentUserName, ct), "Student updated successfully.");
 
     /// <summary>
+    /// Whether the branch tag in this student's registration number can be
+    /// corrected (a wrong branch picked at admission), and what it would become.
+    /// </summary>
+    [HttpGet("{id:int}/registration-correction")]
+    [ProducesResponseType(typeof(ApiResponse<RegistrationCorrectionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RegistrationCorrection(
+        int id, [FromServices] IRegistrationCorrectionService corrections, CancellationToken ct)
+        => Envelope(await corrections.CheckAsync(id, ct));
+
+    /// <summary>
+    /// Corrects the branch tag — only while the student has no history beyond the
+    /// admission. A student with marks, exams or fees keeps their number (a transfer).
+    /// </summary>
+    [HttpPost("{id:int}/registration-correction")]
+    [ProducesResponseType(typeof(ApiResponse<RegistrationCorrectionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CorrectRegistration(
+        int id, [FromBody] RegistrationCorrectionRequest request,
+        [FromServices] IRegistrationCorrectionService corrections, CancellationToken ct)
+        => Envelope(await corrections.CorrectAsync(id, request, CurrentUserName, ct), "Registration number corrected.");
+
+    /// <summary>
     /// Soft delete — sets IsActive = 0 and stamps the exit date. Admin only, because
     /// the legacy equivalent destroyed the row outright.
     /// </summary>
