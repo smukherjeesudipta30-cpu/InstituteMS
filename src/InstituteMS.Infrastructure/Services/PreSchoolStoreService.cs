@@ -81,7 +81,9 @@ public class PreSchoolStoreService : IPreSchoolStoreService
         {
             ItemId = itemId, Kind = In, Quantity = request.Quantity,
             UnitCost = request.UnitCost ?? stocked.UnitCost,
-            Supplier = string.IsNullOrWhiteSpace(request.Supplier) ? DefaultSupplier : request.Supplier.Trim(),
+            // Bags are made by Avijan itself: never recorded as bought from (or owed to) My Chhota School.
+            Supplier = PreSchoolStoreItemNames.MadeInHouse(stocked.Name) ? PreSchoolStoreItemNames.OwnSupplier
+                : string.IsNullOrWhiteSpace(request.Supplier) ? DefaultSupplier : request.Supplier.Trim(),
             OnDate = request.OnDate ?? DateOnly.FromDateTime(DateTime.Today),
             Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
             CreatedBy = actor, CreatedOn = DateTime.Now
@@ -232,11 +234,15 @@ public class PreSchoolStoreService : IPreSchoolStoreService
         return Result<PreSchoolSupplierAccountDto>.Success(await AccountAsync(ct));
     }
 
-    /// <summary>Bought (deliveries with a price), paid, the balance, and the payments newest first.</summary>
+    /// <summary>
+    /// Bought from My Chhota School (deliveries with a price), paid, the balance,
+    /// and the payments newest first. Stock Avijan prepares itself (school bags)
+    /// is left out: it is not owed to anyone.
+    /// </summary>
     private async Task<PreSchoolSupplierAccountDto> AccountAsync(CancellationToken ct)
     {
         var bought = await _db.PreSchoolStoreMovements.AsNoTracking()
-            .Where(m => m.Kind == In && m.UnitCost != null)
+            .Where(m => m.Kind == In && m.UnitCost != null && (m.Supplier == null || m.Supplier == DefaultSupplier))
             .SumAsync(m => (decimal?)(m.Quantity * m.UnitCost!.Value), ct) ?? 0m;
         var payments = await _db.PreSchoolSupplierPayments.AsNoTracking()
             .OrderByDescending(p => p.PaidOn).ThenByDescending(p => p.Id)
@@ -248,7 +254,7 @@ public class PreSchoolStoreService : IPreSchoolStoreService
     }
 
     /// <summary>The PreSchool buys its kits, garments and prospectus from My Chhota School.</summary>
-    private const string DefaultSupplier = "My Chhota School";
+    private const string DefaultSupplier = PreSchoolStoreItemNames.FranchiseSupplier;
 
     private async Task<string> PrefixAsync(CancellationToken ct) =>
         (await _db.PreSchoolSettings.AsNoTracking().Select(x => x.ReceiptPrefix).FirstOrDefaultAsync(ct)) ?? "APS";

@@ -317,10 +317,13 @@ public class PreSchoolFinanceService : IPreSchoolFinanceService
             .Where(m => m.Kind == "In" && m.OnDate >= from && m.OnDate <= to)
             .OrderBy(m => m.OnDate).ThenBy(m => m.Id)
             .ToListAsync(ct);
-        var purchaseLines = deliveries.Where(m => m.UnitCost != null)
+        var stockLines = deliveries.Where(m => m.UnitCost != null)
             .Select(m => new PreSchoolIncomePurchaseLineDto(m.OnDate, m.Item?.Name ?? "", m.Item?.Class?.Name ?? "All classes",
-                m.Supplier ?? "My Chhota School", m.Quantity, m.UnitCost!.Value, m.Quantity * m.UnitCost.Value))
+                m.Supplier ?? PreSchoolStoreItemNames.FranchiseSupplier, m.Quantity, m.UnitCost!.Value, m.Quantity * m.UnitCost.Value))
             .ToList();
+        // "Stock received from My Chhota School" is only what they supplied: school bags are
+        // prepared by Avijan itself and owed to no one. Bags still count in the per-item cost below.
+        var purchaseLines = stockLines.Where(p => p.Supplier == PreSchoolStoreItemNames.FranchiseSupplier).ToList();
         var received = purchaseLines.Sum(p => p.Amount);
         var supplierPayments = await _db.PreSchoolSupplierPayments.AsNoTracking()
             .Where(p => p.PaidOn >= from && p.PaidOn <= to)
@@ -329,7 +332,8 @@ public class PreSchoolFinanceService : IPreSchoolFinanceService
             .ToListAsync(ct);
         var bought = supplierPayments.Sum(p => p.Amount);
         var everBought = await _db.PreSchoolStoreMovements.AsNoTracking()
-            .Where(m => m.Kind == "In" && m.UnitCost != null && m.OnDate <= to)
+            .Where(m => m.Kind == "In" && m.UnitCost != null && m.OnDate <= to
+                        && (m.Supplier == null || m.Supplier == PreSchoolStoreItemNames.FranchiseSupplier))
             .SumAsync(m => (decimal?)(m.Quantity * m.UnitCost!.Value), ct) ?? 0m;
         var everPaid = await _db.PreSchoolSupplierPayments.AsNoTracking()
             .Where(p => p.PaidOn <= to).SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
@@ -345,7 +349,7 @@ public class PreSchoolFinanceService : IPreSchoolFinanceService
             .Select(x =>
             {
                 var fromParents = x.ChargeHead is null ? 0m : charged.GetValueOrDefault(x.ChargeHead);
-                var cost = purchaseLines.Where(p => p.ItemName == x.Name).Sum(p => p.Amount);
+                var cost = stockLines.Where(p => p.ItemName == x.Name).Sum(p => p.Amount);
                 return new PreSchoolStoreMarginDto(x.Name, x.ChargeHead, fromParents, cost, fromParents - cost,
                     deliveries.Where(m => m.Item!.Name == x.Name).Sum(m => m.Quantity),
                     given.Where(g => g.Name == x.Name).Sum(g => g.Quantity));

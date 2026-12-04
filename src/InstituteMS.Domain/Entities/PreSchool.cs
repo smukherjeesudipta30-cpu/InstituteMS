@@ -606,6 +606,15 @@ public static class PreSchoolStoreItemNames
 {
     public static readonly string[] Standard = ["Tuition Kit", "School Bag", "Winter Garments", "Prospectus"];
 
+    /// <summary>Who the kit, garments and prospectus are bought from — and owed to.</summary>
+    public const string FranchiseSupplier = "My Chhota School";
+
+    /// <summary>Stock the PreSchool prepares itself: its own cost, never owed to My Chhota School.</summary>
+    public const string OwnSupplier = "Avijan PreSchool";
+
+    /// <summary>School bags are prepared by Avijan itself, so their payment does not go to My Chhota School.</summary>
+    public static bool MadeInHouse(string item) => string.Equals(item?.Trim(), "School Bag", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The Fee Receipt line parents pay a standard item on; the School Bag has none of its own.</summary>
     public static string? ChargeHeadFor(string item) => item switch
     {
