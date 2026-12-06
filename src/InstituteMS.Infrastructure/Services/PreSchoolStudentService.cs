@@ -749,7 +749,7 @@ public class PreSchoolStudentService : IPreSchoolStudentService
 
     /* ---------------------------------------------------------- pending */
 
-    public async Task<PreSchoolPendingReportDto> PendingAsync(int? classId, int minMonths, CancellationToken ct = default)
+    public async Task<PreSchoolPendingReportDto> PendingAsync(int? classId, int minMonths, DateOnly? upTo = null, CancellationToken ct = default)
     {
         var query = _db.PreSchoolStudents.AsNoTracking().Include(s => s.Class)
             .Where(s => s.Status == PreSchoolStudentStatus.Active);
@@ -762,7 +762,7 @@ public class PreSchoolStudentService : IPreSchoolStudentService
         foreach (var s in students)
         {
             var fee = MonthlyFee(s, ctx);
-            var due = DueMonths(s, ctx, fee);
+            var due = DueMonths(s, ctx, fee, upTo);
             var admissionDue = !ctx.AdmissionPaid.Contains(s.Id) ? s.Class!.AdmissionFee : 0;
             var instalmentDue = InstalmentDue(s.Id, ctx);
             if (due.Count < Math.Max(1, minMonths) && !(minMonths <= 1 && (admissionDue > 0 || instalmentDue > 0))) continue;
@@ -879,11 +879,11 @@ public class PreSchoolStudentService : IPreSchoolStudentService
     }
 
     /// <summary>Every month from joining to now (or to the end) that has no receipt; none while the class has no fee.</summary>
-    private static List<DateOnly> DueMonths(PreSchoolStudent s, FeeContext ctx, decimal fee)
+    private static List<DateOnly> DueMonths(PreSchoolStudent s, FeeContext ctx, decimal fee, DateOnly? upTo = null)
     {
         if (fee <= 0) return [];
         var paid = ctx.PaidMonths.GetValueOrDefault(s.Id) ?? [];
-        return MonthRange(s, ctx.FeesStart).Where(m => !paid.Contains(m)).ToList();
+        return MonthRange(s, ctx.FeesStart, upTo).Where(m => !paid.Contains(m)).ToList();
     }
 
     /// <summary>
@@ -896,11 +896,14 @@ public class PreSchoolStudentService : IPreSchoolStudentService
         return feesStart is DateOnly f && FirstOfMonth(f) > joined ? FirstOfMonth(f) : joined;
     }
 
-    private static IEnumerable<DateOnly> MonthRange(PreSchoolStudent s, DateOnly? feesStart)
+    private static IEnumerable<DateOnly> MonthRange(PreSchoolStudent s, DateOnly? feesStart, DateOnly? upTo = null)
     {
         var start = FirstFeeMonth(s, feesStart);
+        var thisMonth = FirstOfMonth(DateOnly.FromDateTime(DateTime.Today));
+        // Collecting a month ahead (e.g. January before it starts) counts up to that month.
+        var activeEnd = upTo is DateOnly u && FirstOfMonth(u) > thisMonth ? FirstOfMonth(u) : thisMonth;
         var end = s.Status == PreSchoolStudentStatus.Active
-            ? FirstOfMonth(DateOnly.FromDateTime(DateTime.Today))
+            ? activeEnd
             : FirstOfMonth(s.EndedOn ?? s.JoinedOn);
         for (var m = start; m <= end; m = m.AddMonths(1)) yield return m;
     }

@@ -166,6 +166,6 @@ public class PreSchoolStudentsController : ApiControllerBase
     /// <summary>Active children with unpaid months, owing at least <paramref name="minMonths"/> of them.</summary>
     [HttpGet("reports/pending-fees")]
     [ProducesResponseType(typeof(ApiResponse<PreSchoolPendingReportDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> Pending([FromQuery] int? classId, [FromQuery] int minMonths, CancellationToken ct)
-        => Envelope(Result<PreSchoolPendingReportDto>.Success(await _students.PendingAsync(classId, minMonths, ct)));
+    public async Task<IActionResult> Pending([FromQuery] int? classId, [FromQuery] int minMonths, [FromQuery] DateOnly? upTo, CancellationToken ct)
+        => Envelope(Result<PreSchoolPendingReportDto>.Success(await _students.PendingAsync(classId, minMonths, upTo, ct)));
 }

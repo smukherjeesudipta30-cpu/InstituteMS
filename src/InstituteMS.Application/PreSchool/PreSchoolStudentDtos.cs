@@ -479,5 +479,6 @@ public interface IPreSchoolStudentService
     Task<Result<PreSchoolAdmissionReportDto>> AdmissionsAsync(DateOnly from, DateOnly to, int? classId, CancellationToken ct = default);
 
     /// <summary>Children with unpaid months up to this month (and admission fees not taken).</summary>
-    Task<PreSchoolPendingReportDto> PendingAsync(int? classId, int minMonths, CancellationToken ct = default);
+    /// <param name="upTo">Count unpaid months up to this month (e.g. the month being collected, even if still ahead); left out, up to this month.</param>
+    Task<PreSchoolPendingReportDto> PendingAsync(int? classId, int minMonths, DateOnly? upTo = null, CancellationToken ct = default);
 }
