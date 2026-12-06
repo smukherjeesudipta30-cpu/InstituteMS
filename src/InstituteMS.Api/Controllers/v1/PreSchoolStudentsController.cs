@@ -103,6 +103,15 @@ public class PreSchoolStudentsController : ApiControllerBase
     public async Task<IActionResult> DeleteReceipt(int id, CancellationToken ct)
         => Envelope(await _students.DeleteReceiptAsync(id, CurrentUserName, ActorRole, ct), "Receipt deleted.");
 
+    /// <summary>
+    /// Corrects a saved receipt's admission fee and other charges (Registration, Annual,
+    /// Kit…). Money received is never changed; the total and balance follow. The admin is alerted.
+    /// </summary>
+    [HttpPut("receipts/{id:int}/charges")]
+    [ProducesResponseType(typeof(ApiResponse<PreSchoolReceiptDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> CorrectReceipt(int id, [FromBody] PreSchoolReceiptCorrectRequest request, CancellationToken ct)
+        => Envelope(await _students.CorrectReceiptAsync(id, request, CurrentUserName, ActorRole, ct), "Receipt corrected.");
+
     /// <summary>Deletes the latest instalment of a receipt, entered by mistake; the admin is alerted.</summary>
     [HttpDelete("receipts/{id:int}/payments/{paymentId:int}")]
     [ProducesResponseType(typeof(ApiResponse<PreSchoolReceiptDto>), StatusCodes.Status200OK)]

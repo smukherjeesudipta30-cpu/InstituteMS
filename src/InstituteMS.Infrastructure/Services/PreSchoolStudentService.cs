@@ -522,6 +522,82 @@ public class PreSchoolStudentService : IPreSchoolStudentService
         return await GetReceiptAsync(receiptId, ct);
     }
 
+    /// <summary>
+    /// Corrects a saved receipt's admission fee and other charges (Registration, Annual,
+    /// Kit…), keeping everything else exactly as it was.
+    /// </summary>
+    /// <remarks>
+    /// Money received is never touched: the payments (instalments), their dates, modes,
+    /// collectors and the reference fees earned on them stay as recorded. Month lines are
+    /// not changed here. A percentage discount is worked out again at the same percent on
+    /// the corrected amount (to the whole rupee); a special offer stays as it was. The
+    /// total and so the balance follow. Refused for a cancelled receipt, or when the new
+    /// total would be less than what has already been paid. The PreSchool admin is alerted.
+    /// </remarks>
+    public async Task<Result<PreSchoolReceiptDto>> CorrectReceiptAsync(int receiptId, PreSchoolReceiptCorrectRequest request,
+        string? actor, string? actorRole, CancellationToken ct = default)
+    {
+        var r = await _db.PreSchoolReceipts.Include(x => x.Lines).Include(x => x.Payments).Include(x => x.Student).ThenInclude(s => s!.Class)
+            .FirstOrDefaultAsync(x => x.Id == receiptId, ct);
+        if (r is null) return Result<PreSchoolReceiptDto>.Failure("That receipt does not exist.", ResultStatus.NotFound);
+        if (r.IsCancelled) return Result<PreSchoolReceiptDto>.Failure("A cancelled receipt cannot be corrected.", ResultStatus.Conflict);
+        if (request.Charges.Any(c => c.Amount < 0) || request.AdmissionAmount < 0)
+            return Result<PreSchoolReceiptDto>.Failure("An amount cannot be negative.");
+        var unknown = request.Charges.FirstOrDefault(c => !PreSchoolChargeHeads.Labels.ContainsKey(c.Head));
+        if (unknown is not null) return Result<PreSchoolReceiptDto>.Failure($"{unknown.Head} is not a receipt row.");
+
+        var oldTotal = r.Total;
+        var before = string.Join(", ", r.Lines.Where(l => l.Kind is KindAdmission or KindCharge).Select(l => $"{l.Description} {l.Amount:0.##}"));
+
+        // 1. the admission fee: corrected in place, removed at 0, added if it was not on the receipt
+        var admission = r.Lines.FirstOrDefault(l => l.Kind == KindAdmission);
+        if (request.AdmissionAmount is decimal adm)
+        {
+            if (admission is not null && adm == 0) { r.Lines.Remove(admission); _db.Remove(admission); }
+            else if (admission is not null) admission.Amount = adm;
+            else if (adm > 0)
+                r.Lines.Add(new PreSchoolReceiptLine { Kind = KindAdmission, Description = $"Admission fee — {r.Student?.Class?.Name}", Amount = adm });
+        }
+
+        // 2. the other rows: replaced by what was sent, in the printed order
+        foreach (var old in r.Lines.Where(l => l.Kind == KindCharge).ToList()) { r.Lines.Remove(old); _db.Remove(old); }
+        foreach (var head in PreSchoolChargeHeads.Labels.Keys)
+        {
+            var c = request.Charges.FirstOrDefault(x => x.Head == head);
+            if (c is null || c.Amount <= 0) continue;
+            var note = Clean(c.Note);
+            r.Lines.Add(new PreSchoolReceiptLine
+            {
+                Kind = KindCharge, ChargeHead = head, Amount = c.Amount,
+                Description = note is null ? PreSchoolChargeHeads.Labels[head] : $"{PreSchoolChargeHeads.Labels[head]} — {note}"
+            });
+        }
+
+        // 3. a percentage discount again, at the same percent, on the corrected amount
+        var gross = r.Lines.Where(l => l.Kind != KindDiscount).Sum(l => l.Amount);
+        var pctLine = r.Lines.FirstOrDefault(l => l.Kind == KindDiscount && l.ChargeHead == "Discount");
+        if (pctLine is not null)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(pctLine.Description, @"\(([\d.]+)%\)");
+            if (m.Success && decimal.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var pct))
+                pctLine.Amount = -Math.Round(gross * pct / 100m, 0, MidpointRounding.AwayFromZero);
+        }
+
+        var total = r.Lines.Sum(l => l.Amount);
+        if (total < 0) return Result<PreSchoolReceiptDto>.Failure("The discount and offer are more than the corrected amount.");
+        var paid = r.Payments.Sum(p => p.Amount);
+        if (total < paid)
+            return Result<PreSchoolReceiptDto>.Failure($"The corrected total {total:#,##0.##} is less than the {paid:#,##0.##} already paid on this receipt.");
+
+        r.Total = total;
+        var prefix = await PrefixAsync(ct);
+        var after = string.Join(", ", r.Lines.Where(l => l.Kind is KindAdmission or KindCharge).Select(l => $"{l.Description} {l.Amount:0.##}"));
+        Alert($"Receipt {ReceiptCode(prefix, r.ReceiptNo)} corrected: {oldTotal:#,##0.##} → {total:#,##0.##} for {r.Student?.ChildName}", r, prefix, actor, actorRole,
+            $"was: {before} · now: {after}");
+        await _db.SaveChangesAsync(ct);
+        return await GetReceiptAsync(receiptId, ct);
+    }
+
     private async Task<string> PrefixAsync(CancellationToken ct) =>
         (await _db.PreSchoolSettings.AsNoTracking().Select(x => x.ReceiptPrefix).FirstOrDefaultAsync(ct)) ?? "APS";
 

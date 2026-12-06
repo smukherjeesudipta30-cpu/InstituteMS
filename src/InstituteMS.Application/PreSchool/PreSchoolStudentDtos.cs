@@ -310,6 +310,16 @@ public record PreSchoolMonthAmount(DateOnly Month, decimal Amount);
 /// <summary>One of the receipt's other rows and the amount taken. <see cref="Note"/> is printed beside "Others".</summary>
 public record PreSchoolChargeRequest(string Head, decimal Amount, string? Note = null);
 
+/// <summary>
+/// Corrects a saved receipt: its admission fee (left out to keep it, 0 to remove it)
+/// and the full set of other rows it should carry. Payments are never changed.
+/// </summary>
+public record PreSchoolReceiptCorrectRequest
+{
+    public decimal? AdmissionAmount { get; init; }
+    public IReadOnlyList<PreSchoolChargeRequest> Charges { get; init; } = [];
+}
+
 public record PreSchoolReceiptLineDto(string Kind, DateOnly? ForMonth, string Description, decimal Amount, string? ChargeHead = null);
 
 /// <summary>A receipt with everything printed on it.</summary>
@@ -452,6 +462,9 @@ public interface IPreSchoolStudentService
 
     /// <summary>Deletes the latest instalment (2nd, 3rd or 4th) of a receipt, entered by mistake. The PreSchool admin is alerted.</summary>
     Task<Result<PreSchoolReceiptDto>> DeletePaymentAsync(int receiptId, int paymentId, string? actor, string? actorRole, CancellationToken ct = default);
+
+    /// <summary>Corrects a saved receipt's admission fee and other charges; payments stay as recorded. The admin is alerted.</summary>
+    Task<Result<PreSchoolReceiptDto>> CorrectReceiptAsync(int receiptId, PreSchoolReceiptCorrectRequest request, string? actor, string? actorRole, CancellationToken ct = default);
 
     /// <summary>A further instalment against a receipt being paid in parts.</summary>
     Task<Result<PreSchoolReceiptDto>> AddPaymentAsync(int receiptId, PreSchoolPaymentRequest request, string? actor, CancellationToken ct = default);
