@@ -244,14 +244,17 @@ public class PreSchoolStudentService : IPreSchoolStudentService
         {
             if (heads.Count == 0) return Result<PreSchoolReceiptDto>.Failure($"{s.Class!.Name} has no monthly fees set yet.");
 
-            var start = FirstOfMonth(s.JoinedOn);
+            var start = FirstFeeMonth(s, ctx.FeesStart);
             var last = s.Status == PreSchoolStudentStatus.Active
                 ? FirstOfMonth(DateOnly.FromDateTime(DateTime.Today)).AddMonths(AdvanceMonths)
                 : FirstOfMonth(s.EndedOn ?? s.JoinedOn);
 
             foreach (var m in months)
             {
-                if (m < start) return Result<PreSchoolReceiptDto>.Failure($"{m:MMM yyyy} is before {s.ChildName} joined.");
+                if (m < start)
+                    return Result<PreSchoolReceiptDto>.Failure(m < FirstOfMonth(s.JoinedOn)
+                        ? $"{m:MMM yyyy} is before {s.ChildName} joined."
+                        : $"Monthly fees start from {start:MMM yyyy}; {m:MMM yyyy} is before the session.");
                 if (m > last) return Result<PreSchoolReceiptDto>.Failure($"{m:MMM yyyy} is too far ahead to collect.");
                 if (paid.Contains(m)) return Result<PreSchoolReceiptDto>.Failure($"{m:MMM yyyy} is already paid.", ResultStatus.Conflict);
 
@@ -303,7 +306,9 @@ public class PreSchoolStudentService : IPreSchoolStudentService
 
         // The discount comes off the whole receipt, then the special offer off what is left.
         var percent = request.DiscountPercent ?? 0m;
-        var percentOff = percent > 0 ? Math.Round(gross * percent / 100m, 2, MidpointRounding.AwayFromZero) : 0m;
+        // To the whole rupee: a 10% discount on 3,777 is 378, not 377.70, so receipts,
+        // balances and instalments never carry paise. Receipts already saved keep theirs.
+        var percentOff = percent > 0 ? Math.Round(gross * percent / 100m, 0, MidpointRounding.AwayFromZero) : 0m;
         if (percentOff > 0)
             lines.Add(new PreSchoolReceiptLine
             {
@@ -724,11 +729,13 @@ public class PreSchoolStudentService : IPreSchoolStudentService
         Dictionary<int, HashSet<DateOnly>> PaidMonths,
         Dictionary<int, Dictionary<DateOnly, (decimal Amount, int ReceiptNo)>> PaidDetail,
         HashSet<int> AdmissionPaid,
-        Dictionary<int, List<PreSchoolReceipt>> Receipts);
+        Dictionary<int, List<PreSchoolReceipt>> Receipts,
+        DateOnly? FeesStart = null);
 
     private async Task<FeeContext> LoadContextAsync(List<int> studentIds, CancellationToken ct)
     {
-        var prefix = (await _db.PreSchoolSettings.AsNoTracking().Select(x => x.ReceiptPrefix).FirstOrDefaultAsync(ct)) ?? "APS";
+        var setting = await _db.PreSchoolSettings.AsNoTracking().Select(x => new { x.ReceiptPrefix, x.FeesStartMonth }).FirstOrDefaultAsync(ct);
+        var prefix = setting?.ReceiptPrefix ?? "APS";
 
         var heads = (await _db.PreSchoolFeeHeads.AsNoTracking().Where(f => f.IsActive)
                 .OrderBy(f => f.SortOrder).ThenBy(f => f.Name).ToListAsync(ct))
@@ -753,7 +760,8 @@ public class PreSchoolStudentService : IPreSchoolStudentService
             paidDetail.ToDictionary(kv => kv.Key, kv => kv.Value.Keys.ToHashSet()),
             paidDetail,
             live.Where(r => r.Lines.Any(l => l.Kind == KindAdmission)).Select(r => r.StudentId).ToHashSet(),
-            receipts.GroupBy(r => r.StudentId).ToDictionary(g => g.Key, g => g.ToList()));
+            receipts.GroupBy(r => r.StudentId).ToDictionary(g => g.Key, g => g.ToList()),
+            setting?.FeesStartMonth);
     }
 
     private static decimal MonthlyFee(PreSchoolStudent s, FeeContext ctx)
@@ -767,12 +775,22 @@ public class PreSchoolStudentService : IPreSchoolStudentService
     {
         if (fee <= 0) return [];
         var paid = ctx.PaidMonths.GetValueOrDefault(s.Id) ?? [];
-        return MonthRange(s).Where(m => !paid.Contains(m)).ToList();
+        return MonthRange(s, ctx.FeesStart).Where(m => !paid.Contains(m)).ToList();
     }
 
-    private static IEnumerable<DateOnly> MonthRange(PreSchoolStudent s)
+    /// <summary>
+    /// The first month a child is charged: the joining month, or the session's first
+    /// fee month when the child joined before the session started.
+    /// </summary>
+    private static DateOnly FirstFeeMonth(PreSchoolStudent s, DateOnly? feesStart)
     {
-        var start = FirstOfMonth(s.JoinedOn);
+        var joined = FirstOfMonth(s.JoinedOn);
+        return feesStart is DateOnly f && FirstOfMonth(f) > joined ? FirstOfMonth(f) : joined;
+    }
+
+    private static IEnumerable<DateOnly> MonthRange(PreSchoolStudent s, DateOnly? feesStart)
+    {
+        var start = FirstFeeMonth(s, feesStart);
         var end = s.Status == PreSchoolStudentStatus.Active
             ? FirstOfMonth(DateOnly.FromDateTime(DateTime.Today))
             : FirstOfMonth(s.EndedOn ?? s.JoinedOn);
@@ -786,7 +804,7 @@ public class PreSchoolStudentService : IPreSchoolStudentService
 
         // The months to show: every month the child is billed for so far, plus
         // any paid in advance beyond it.
-        var months = MonthRange(s).Union(paid.Keys).OrderBy(m => m)
+        var months = MonthRange(s, ctx.FeesStart).Union(paid.Keys).OrderBy(m => m)
             .Select(m => paid.TryGetValue(m, out var p)
                 ? new PreSchoolMonthDto(m, true, p.Amount, ReceiptCode(ctx.Prefix, p.ReceiptNo))
                 : new PreSchoolMonthDto(m, false, fee, null))
@@ -803,7 +821,7 @@ public class PreSchoolStudentService : IPreSchoolStudentService
             s.ParentName, s.Phone, s.EmergencyPhone, s.Email, s.Address,
             s.GuardianRelation, s.Guardian2Name, s.Guardian2Relation, s.Guardian2Phone, s.HeightCm, s.WeightKg, s.ClassId, s.Class?.Name ?? "", s.JoinedOn,
             s.MonthlyDiscount, s.Status, s.EndedOn, s.Notes, fee, s.Class?.AdmissionFee ?? 0, ctx.AdmissionPaid.Contains(s.Id),
-            months, receipts, s.Section, s.ReferenceType, s.ReferredByStaffId, s.ReferredBy?.Name);
+            months, receipts, s.Section, s.ReferenceType, s.ReferredByStaffId, s.ReferredBy?.Name, FirstFeeMonth(s, ctx.FeesStart));
     }
 
     /// <summary>"Admission + Nov 2026, Dec 2026" — what a receipt paid for, in a line.</summary>

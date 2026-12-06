@@ -116,7 +116,9 @@ public record PreSchoolStudentDetailDto(
     // Who referred the child: "Staff" with the teacher or receptionist, "None", or null (admitted before references).
     string? ReferenceType = null,
     int? ReferredByStaffId = null,
-    string? ReferredByName = null);
+    string? ReferredByName = null,
+    // The first month this child is charged for: the joining month, or the session start if later.
+    DateOnly? FirstFeeMonth = null);
 
 /// <summary>A PreSchool teacher or receptionist who can be named as a child's referrer.</summary>
 public record PreSchoolReferrerDto(int Id, string Name, string Role);

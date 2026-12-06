@@ -133,6 +133,13 @@ public class PreSchoolSetting
     /// </summary>
     public DateOnly? OpensOn { get; set; }
 
+    /// <summary>
+    /// The first month monthly fees are charged for (its first day): the start of the
+    /// session. A child who joined before it is billed from this month, not from the
+    /// joining month; one who joins later is billed from the month they join.
+    /// </summary>
+    public DateOnly? FeesStartMonth { get; set; }
+
     /// <summary>Starts every PreSchool receipt number, e.g. APS/0001 — one running series.</summary>
     public string ReceiptPrefix { get; set; } = "APS";
 

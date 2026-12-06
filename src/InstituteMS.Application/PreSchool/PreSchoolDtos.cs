@@ -62,7 +62,9 @@ public record PreSchoolSettingDto(
     decimal? Longitude = null,
     int GeofenceMetres = 100,
     // The referring teacher's or receptionist's share of each admission payment, in percent.
-    decimal ReferralPercent = 5);
+    decimal ReferralPercent = 5,
+    // Monthly fees are charged from this month (the session start) or the joining month, whichever is later.
+    DateOnly? FeesStartMonth = null);
 
 /// <summary>Everything the PreSchool dashboard and masters screen show, in one call.</summary>
 public record PreSchoolOverviewDto(
@@ -185,6 +187,12 @@ public record PreSchoolSettingSaveRequest
 
     /// <summary>Reference fee in percent; left out by older screens, which keeps it as it is.</summary>
     public decimal? ReferralPercent { get; init; }
+
+    /// <summary>The session's first fee month; left out by older screens, which keeps it as it is.</summary>
+    public DateOnly? FeesStartMonth { get; init; }
+
+    /// <summary>True to clear the fees start month, so fees run from each child's joining month.</summary>
+    public bool ClearFeesStartMonth { get; init; }
 }
 
 /// <summary>The PreSchool's email: shown to parents, and where replies to its mail go.</summary>
