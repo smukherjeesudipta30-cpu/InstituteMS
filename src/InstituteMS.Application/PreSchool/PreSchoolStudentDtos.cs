@@ -197,7 +197,7 @@ public class PreSchoolStudentSaveRequestValidator : AbstractValidator<PreSchoolS
             .WithMessage("The joining date cannot be more than 3 months ahead.");
         RuleFor(x => x.MonthlyDiscount).GreaterThanOrEqualTo(0).WithMessage("The discount cannot be negative.");
         RuleFor(x => x.Status).Must(s => PreSchoolStudentStatus.All.Contains(s))
-            .WithMessage("Status is Active, Completed or Left.");
+            .WithMessage("Status is Active, Inactive, Completed or Left.");
         RuleFor(x => x.EndedOn).NotNull().When(x => x.Status != PreSchoolStudentStatus.Active)
             .WithMessage("Give the date the child completed the class or left.");
         RuleFor(x => x).Must(x => x.EndedOn is null || x.EndedOn >= x.JoinedOn)
@@ -309,6 +309,9 @@ public record PreSchoolMonthAmount(DateOnly Month, decimal Amount);
 
 /// <summary>One of the receipt's other rows and the amount taken. <see cref="Note"/> is printed beside "Others".</summary>
 public record PreSchoolChargeRequest(string Head, decimal Amount, string? Note = null);
+
+/// <summary>Active, or Inactive from a date (today when left out).</summary>
+public record PreSchoolStudentStatusRequest(string Status, DateOnly? On = null);
 
 /// <summary>
 /// Corrects a saved receipt: its admission fee (left out to keep it, 0 to remove it)
@@ -430,6 +433,9 @@ public interface IPreSchoolPhotoService
 public interface IPreSchoolStudentService
 {
     Task<IReadOnlyList<PreSchoolStudentListItemDto>> ListAsync(string? search, int? classId, string? status, CancellationToken ct = default);
+
+    /// <summary>Marks a child Active or Inactive (PreSchool admin or receptionist). Nothing billed or paid changes.</summary>
+    Task<Result<PreSchoolStudentDetailDto>> SetStatusAsync(int id, PreSchoolStudentStatusRequest request, string? actor, CancellationToken ct = default);
     Task<Result<PreSchoolStudentDetailDto>> GetAsync(int id, CancellationToken ct = default);
     Task<Result<PreSchoolStudentDetailDto>> AdmitAsync(PreSchoolStudentSaveRequest request, string? actor, CancellationToken ct = default);
     Task<Result<PreSchoolStudentDetailDto>> UpdateAsync(int id, PreSchoolStudentSaveRequest request, string? actor, CancellationToken ct = default);

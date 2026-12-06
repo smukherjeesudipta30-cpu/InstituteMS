@@ -42,12 +42,44 @@ public class PreSchoolStudentService : IPreSchoolStudentService
 
     /* --------------------------------------------------------- students */
 
+    /// <summary>
+    /// Active or Inactive, by the PreSchool admin or receptionist. Inactive stops the
+    /// monthly fee after its date (the date is kept as the end date); Active again clears
+    /// it, so billing resumes. Receipts, payments and months already billed stay as they are.
+    /// </summary>
+    public async Task<Result<PreSchoolStudentDetailDto>> SetStatusAsync(int id, PreSchoolStudentStatusRequest request, string? actor, CancellationToken ct = default)
+    {
+        var s = await _db.PreSchoolStudents.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (s is null) return Result<PreSchoolStudentDetailDto>.Failure("That child is not on the list.", ResultStatus.NotFound);
+
+        if (request.Status == PreSchoolStudentStatus.Active)
+        {
+            s.Status = PreSchoolStudentStatus.Active;
+            s.EndedOn = null;
+        }
+        else if (request.Status == PreSchoolStudentStatus.Inactive)
+        {
+            var on = request.On ?? DateOnly.FromDateTime(DateTime.Today);
+            if (on < s.JoinedOn) return Result<PreSchoolStudentDetailDto>.Failure("The inactive date cannot be before the joining date.");
+            s.Status = PreSchoolStudentStatus.Inactive;
+            s.EndedOn = on;
+        }
+        else return Result<PreSchoolStudentDetailDto>.Failure("Choose Active or Inactive.");
+
+        s.ModifiedBy = actor;
+        s.ModifiedOn = DateTime.Now;
+        await _db.SaveChangesAsync(ct);
+        return await GetAsync(id, ct);
+    }
+
     public async Task<IReadOnlyList<PreSchoolStudentListItemDto>> ListAsync(
         string? search, int? classId, string? status, CancellationToken ct = default)
     {
         var query = _db.PreSchoolStudents.AsNoTracking().Include(s => s.Class).AsQueryable();
         if (classId is > 0) query = query.Where(s => s.ClassId == classId);
-        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(s => s.Status == status);
+        // "Inactive" lists every child not studying now: marked Inactive, Completed or Left.
+        if (status == PreSchoolStudentStatus.Inactive) query = query.Where(s => s.Status != PreSchoolStudentStatus.Active);
+        else if (!string.IsNullOrWhiteSpace(status)) query = query.Where(s => s.Status == status);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var q = search.Trim();

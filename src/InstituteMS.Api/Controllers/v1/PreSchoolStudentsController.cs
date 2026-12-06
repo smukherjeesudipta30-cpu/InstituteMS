@@ -58,6 +58,13 @@ public class PreSchoolStudentsController : ApiControllerBase
     public async Task<IActionResult> Update(int id, [FromBody] PreSchoolStudentSaveRequest request, CancellationToken ct)
         => Envelope(await _students.UpdateAsync(id, request, CurrentUserName, ct), "Details saved.");
 
+    /// <summary>Marks a child Active or Inactive (PreSchool admin or receptionist).</summary>
+    [HttpPut("students/{id:int}/status")]
+    [ProducesResponseType(typeof(ApiResponse<PreSchoolStudentDetailDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SetStatus(int id, [FromBody] PreSchoolStudentStatusRequest request, CancellationToken ct)
+        => Envelope(await _students.SetStatusAsync(id, request, CurrentUserName, ct),
+            request.Status == "Active" ? "Marked active." : "Marked inactive.");
+
     /// <summary>Collects the admission fee and/or months, and returns the receipt to print.</summary>
     [HttpPost("students/{id:int}/receipts")]
     [ProducesResponseType(typeof(ApiResponse<PreSchoolReceiptDto>), StatusCodes.Status200OK)]

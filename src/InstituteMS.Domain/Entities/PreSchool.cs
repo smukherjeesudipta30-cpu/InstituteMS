@@ -419,7 +419,10 @@ public static class PreSchoolStudentStatus
     public const string Completed = "Completed";
     public const string Left = "Left";
 
-    public static readonly string[] All = [Active, Completed, Left];
+    /// <summary>Not attending for now, set by the PreSchool admin or receptionist; can be made Active again.</summary>
+    public const string Inactive = "Inactive";
+
+    public static readonly string[] All = [Active, Completed, Left, Inactive];
 }
 
 /// <summary>
